@@ -1,75 +1,91 @@
+import secrets
+import random
+import farm_data
+
 # config
-PLANT_PRICE=100
-ANIMAL_PRICE=500
-HARVEST_PROFIT=300
-FEED_PROFIT=25
+RANDOM_ACTS_COUNT = 2
+RANDOM_ACTS_CHANCE = 3
 
 # state
 money = 100
 crop_stage = 0
-animals = 0
+animals_count = 0
+is_planted = False
 
-# константы для цветного форматирования вывода
-CONSOLE_RED='\033[31m'
-CONSOLE_GREEN='\033[32m'
-CONSOLE_DEFAULT='\033[0m'
+def report():
+    print(f'Текущее состояние: \n'
+          f'- денег: \t\t{money}\n'
+          f'- кол-во животных: \t{animals_count}\n'
+          f'- растения {'' if is_planted else 'не '}посажены\n'
+          f'- стадия роста: \t{crop_stage}\n')
+
+def show_help():
+    print(f'Руководство: \n'
+          f'plant\t  - сажает растения, уменьшает баланс\n'
+          f'water\t  - поливает растения\n'
+          f'by_animal - покупает животных, уменьшает баланс\n'
+          f'feed\t  - кормит животных, увеличивает баланс\n'
+          f'harvest\t  - собирает урожай, увеличивает баланс\n'
+          f'report\t  - вывод состояния игровых параметров\n'
+          f'help\t  - вывод этого руководства\n'
+          f'exit\t  - завершение')
+
+def make_seed():
+    seed = input('введите seed или оставьте пустым для создания нового: ').strip()
+
+    if not seed:
+        seed = secrets.randbits(16)
+        print(f"Текущий seed: {seed}")
+
+    return seed
+
+def show_seed():
+    print(f'seed: {current_seed}')
+
+current_seed = make_seed()
+random.seed(current_seed)
+
+def get_random_act_index():
+    return random.randint(0, int(RANDOM_ACTS_COUNT * RANDOM_ACTS_CHANCE))
+
 
 while True:
-    key = input('Выберите команду (plant, water, by_animal, feed, harvest, report, exit): ')
-    key = key.strip()
+    command = input('Выберите команду (plant, water, by_animal, feed, harvest, report, help, seed, exit): ').strip()
+    can_run_random_act = True
 
-    if key == "plant":
-        if money >= PLANT_PRICE:
-            money -= PLANT_PRICE
-            crop_stage = 1
-            print(f'{CONSOLE_GREEN}Растения посажены{CONSOLE_DEFAULT}')
-            print(f'{CONSOLE_RED}-{PLANT_PRICE}у.е.{CONSOLE_DEFAULT}')
-        else:
-            print(f'{CONSOLE_RED}Недостаточно средств. Необходимо {PLANT_PRICE}у.е.{CONSOLE_DEFAULT}')
+    match command:
+        case "plant":
+            money, is_planted, crop_stage = farm_data.plant(money, is_planted, crop_stage)
+        case "water":
+            crop_stage = farm_data.water(is_planted, crop_stage)
+        case "by_animal":
+            money, animals_count = farm_data.by_animal(money, animals_count)
+        case "feed":
+            money, animals_count = farm_data.feed(money, animals_count)
+        case "harvest":
+            is_good_harvest = random.randint(0, 2) == 0
+            money, is_planted, crop_stage = farm_data.harvest(money, is_planted, crop_stage, is_good_harvest)
+        case "report":
+            can_run_random_act = False
+            report()
+        case "help":
+            can_run_random_act = False
+            show_help()
+        case "seed":
+            can_run_random_act = False
+            show_seed()
+        case "exit":
+            print(f'\n\nДосвидания! ;)\n\n')
+            break
+        case _:
+            can_run_random_act = False
+            print(f'Неизветсная команда')
 
-    elif key == "water":
-        crop_stage+=1
-        print(f'{CONSOLE_GREEN}Растения политы{CONSOLE_DEFAULT}')
-
-    elif key == "by_animal":
-        if money >= ANIMAL_PRICE:
-            money -= ANIMAL_PRICE
-            animals += 1
-            print(f'{CONSOLE_GREEN}Куплено животное{CONSOLE_DEFAULT}')
-            print(f'{CONSOLE_RED}-{ANIMAL_PRICE}у.е.{CONSOLE_DEFAULT}')
-        else:
-            print(f'{CONSOLE_RED}Недостаточно средств. Необходимо {ANIMAL_PRICE}у.е.{CONSOLE_DEFAULT}')
-
-    elif key == "feed":
-        if animals > 0:
-            money += FEED_PROFIT * animals
-            print(f'{CONSOLE_GREEN}Животные покормлены{CONSOLE_DEFAULT}')
-            print(f'{CONSOLE_GREEN}+{FEED_PROFIT * animals}у.е.{CONSOLE_DEFAULT}')
-        else:
-            print(f'{CONSOLE_RED}У вас нет животных. Доход не получен!{CONSOLE_DEFAULT}')
-
-    elif key == "harvest":
-        print(f'{CONSOLE_GREEN}Растения скошены{CONSOLE_DEFAULT}')
-
-        if crop_stage >= 3:
-            money += HARVEST_PROFIT
-            print(f'{CONSOLE_GREEN}+{HARVEST_PROFIT}у.е.{CONSOLE_DEFAULT}')
-        else:
-            print(f'{CONSOLE_RED}Растения не успели вырасти. Доход не получен!{CONSOLE_DEFAULT}')
-
-        crop_stage = 0
-
-    elif key == "report":
-        print(f'Текущее состояние: \n'
-              f'- money: {money}\n'
-              f'- crop_stage: {crop_stage}\n'
-              f'- animals: {animals}')
-
-    elif key == "exit":
-        print(f'\n\nДосвидания! ;)\n\n')
-        break
-
-    else:
-        print(f'{CONSOLE_RED}Неизветсная команда{CONSOLE_DEFAULT}')
+    if can_run_random_act:
+        match get_random_act_index():
+            case 0:
+                crop_stage = farm_data.rain(is_planted, crop_stage)
+            case 1:
+                is_planted, crop_stage = farm_data.pests(is_planted, crop_stage)
 
     print("\n")

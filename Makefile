@@ -1,6 +1,7 @@
-PYTHON := ./venv/bin/python
+PYTHON := ./.venv/bin/python
+PIP := ./.venv/bin/pip
 
-.PHONY: run test install
+.PHONY: run test install freeze
 
 run:
 	$(PYTHON) ./src/main.py
@@ -10,3 +11,6 @@ test:
 
 install:
 	$(PYTHON) -m pip install -r requirements.txt
+
+freeze:
+	$(PIP) freeze > requirements.txt

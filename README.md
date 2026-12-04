@@ -39,6 +39,6 @@
 - реализована команда покупки животных by_animal
 
 
-#seeds
+### seeds
 1 - plant, water, water + (random rain), water, harvest + (random x2 harvest)
 10 - plant, water, water, water + (random pests)

@@ -1,27 +1,140 @@
+import random
+
 import printer
 
-def plant(state, cost = 10):
-    if state['money'] >= cost:
-        state['money'] -= cost
-        state['crop_stage'] = 1
-        state['is_planted'] = True
+CROPS = ["wheat", "carrot", "potato", "corn"]
+MAX_STAGE = 3
+PLANT_COST = 10
+ANIMAL_PRICE = 100
+FEED_PROFIT = 25
+HARVEST_REWARD = 50
 
-        printer.success("Растения посажены")
-        printer.error(f'-{cost}у.е.')
-    else:
-        printer.error(f'Недостаточно средств. Необходимо {cost}у.е.')
+def create_state(seed):
+    return {
+        'money': 100,
+        'animals_count': 0,
+        'stages': make_stages(),
+        'ready': set(),
+
+        'random': {
+            'seed': seed,
+            'gen': random.Random(seed)
+        }
+    }
+
+def make_stages():
+    return {crop: 0 for crop in CROPS}
 
 
-def water(state):
-    if not state['is_planted']:
+def plant(state, name):
+    if name not in state['stages']:
+        printer.error(f'Неизвестная культура: {name}')
+        return
+
+    if state['stages'][name] > 0:
+        printer.error(f'{name} уже растёт')
+        return
+
+    if state['money'] < PLANT_COST:
+        printer.error(f'Недостаточно средств. Необходимо {PLANT_COST}у.е.')
+        return
+
+    state['money'] -= PLANT_COST
+    printer.error(f'-{PLANT_COST}у.е.')
+
+    state['stages'][name] = 1
+    printer.success(f'{name} посажена')
+
+
+def water(state, name):
+    stages = state['stages']
+
+    if name not in stages or stages[name] == 0:
+        printer.error(f'{name} не посажена')
+        return None
+
+    if stages[name] >= MAX_STAGE:
+        printer.error(f'{name} уже выросла')
+        return stages[name]
+
+    stages[name] += 1
+    printer.success(f'{name} полита (стадия {stages[name]}/{MAX_STAGE})')
+    update_ready(state)
+    return stages[name]
+
+
+def add_ready(ready, name):
+    ready.add(name)
+
+
+def ready_crops(stages: dict):
+    return [crop for crop, stage in stages.items() if stage >= MAX_STAGE]
+
+
+def update_ready(state):
+    for name in ready_crops(state['stages']):
+        add_ready(state['ready'], name)
+
+
+def planted_crops(stages):
+    return [crop for crop, stage in stages.items() if stage > 0]
+
+
+def water_all(state):
+    stages = state['stages']
+    for crop, stage in stages.items():
+        if stage > 0:
+            stages[crop] = min(stage + 1, MAX_STAGE)
+
+    update_ready(state)
+
+
+def rain(state):
+    if not planted_crops(state['stages']):
         printer.error('Нет посаженных растений')
         return
 
-    state['crop_stage'] += 1
-    printer.success("Растения политы")
+    printer.success('Прошел дождь.')
+    water_all(state)
 
 
-def by_animal(state, animal_price = 100):
+def pests(state):
+    was_planted = bool(planted_crops(state['stages']))
+
+    for crop in state['stages']:
+        state['stages'][crop] = 0
+    state['ready'].clear()
+
+    if was_planted:
+        printer.error('Вредители уничтожили урожай')
+
+
+def _harvest(state, name, reward = HARVEST_REWARD):
+    stages = state['stages']
+    ready = state['ready']
+
+    if name not in stages or stages[name] < MAX_STAGE or name not in ready:
+        printer.error(f'{name} не готова к сбору')
+        return 0
+
+    state['money'] += reward
+    stages[name] = 0
+    ready.discard(name)
+
+    printer.success(f'{name} собрана.')
+    printer.success(f'+{reward}у.е.')
+    return reward
+
+
+def harvest_with_random_crop(state, name, reward = HARVEST_REWARD):
+    if state['random']['gen'].randint(0, 2) == 0:
+        reward *= 2
+        printer.success('Удачный урожай, доход удвоен.')
+
+    return _harvest(state, name, reward)
+
+
+def by_animal(state, animal_price = ANIMAL_PRICE):
     if state['money'] >= animal_price:
         state['money'] -= animal_price
         state['animals_count'] += 1
@@ -31,7 +144,7 @@ def by_animal(state, animal_price = 100):
         printer.error(f'Недостаточно средств. Необходимо {animal_price}у.е.')
 
 
-def feed(state, feed_profit = 25):
+def feed(state, feed_profit = FEED_PROFIT):
     if state['animals_count'] > 0:
         profit = feed_profit * state['animals_count']
         state['money'] += profit
@@ -39,37 +152,3 @@ def feed(state, feed_profit = 25):
         printer.success(f'+{profit}у.е.')
     else:
         printer.error('У вас нет животных. Доход не получен!')
-
-
-def harvest(state, is_good_harvest = None, reward = 50):
-    if is_good_harvest is None:
-        is_good_harvest = state['random']['gen'].randint(0, 2) == 0
-
-    if not state['is_planted']:
-        printer.error('Нет растений')
-        return
-
-    if state['crop_stage'] >= 3:
-        if is_good_harvest:
-            reward *= 2
-
-        state['money'] += reward
-        suffix = ' Удачный урожай, доход удвоен.' if is_good_harvest else ''
-        printer.success(f'Растения скошены.{suffix}')
-        printer.success(f'+{reward}у.е.')
-    else:
-        printer.error('Растения не успели вырасти. Доход не получен!')
-
-    state['crop_stage'] = 0
-    state['is_planted'] = False
-
-
-def rain(state):
-    printer.success('Прошел дождь.')
-    water(state)
-
-
-def pests(state):
-    state['is_planted'] = False
-    state['crop_stage'] = 0
-    printer.error('Вредители уничтожили урожай')

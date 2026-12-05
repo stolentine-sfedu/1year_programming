@@ -1,15 +1,28 @@
 import secrets
-import random
 
 import farm_data
 import printer
 
+
+def ask_crop(prompt):
+    return input(f'{prompt} ({", ".join(farm_data.CROPS)}): ').strip().lower()
+
+
 def report():
-    print(f'Текущее состояние: \n'
-          f'- денег: \t\t{state['money']}\n'
-          f'- кол-во животных: \t{state['animals_count']}\n'
-          f'- растения {'' if state['is_planted'] else 'не '}посажены\n'
-          f'- стадия роста: \t{state['crop_stage']}\n')
+    planted = farm_data.planted_crops(state['stages'])
+    statuses = [
+        f'{crop}: готова к сбору' if stage >= farm_data.MAX_STAGE else f'{crop}: стадия {stage}/{farm_data.MAX_STAGE}'
+        for crop, stage in state['stages'].items()
+    ]
+
+    print('Текущее состояние:')
+    print(f'- денег: \t\t{state["money"]}')
+    print(f'- кол-во животных: \t{state["animals_count"]}')
+    print(f'- посажено: \t\t{", ".join(planted) if planted else "нет"}')
+    print(f'- готово к сбору: \t{", ".join(state["ready"]) if state["ready"] else "нет"}')
+    for status in statuses:
+        print(f'- {status}')
+
 
 def make_seed():
     seed = input('введите seed или оставьте пустым для создания нового: ').strip()
@@ -20,28 +33,37 @@ def make_seed():
 
     return seed
 
+
 def show_seed():
-    print(f'seed: {current_seed}')
+    print(f'seed: {state['random']['seed']}')
+
 
 def exit_game():
     print(f'\n\nДосвидания! ;)\n\n')
     raise SystemExit
 
-current_seed = make_seed()
+
+def cmd_plant():
+    name = ask_crop('Какую культуру посадить?')
+    farm_data.plant(state, name)
+
+
+def cmd_water():
+    name = ask_crop('Какую культуру полить?')
+    farm_data.water(state, name)
+
+
+def cmd_harvest():
+    if not state['ready']:
+        printer.error('Нет готового урожая')
+        return
+
+    name = input(f'Какую культуру собрать? ({", ".join(state['ready'])}): ').strip().lower()
+    farm_data.harvest_with_random_crop(state, name)
 
 # state
-state = {
-    'money': 100,
-    'crop_stage': 0,
-    'animals_count': 0,
-    'is_planted': False,
+state = farm_data.create_state(make_seed())
 
-    'random': {
-        'seed': current_seed,
-        'gen': random.Random(current_seed)
-    }
-}
-commands = {}
 
 def show_help(commands, random_commands):
     print(f'Руководство: \n')
@@ -57,6 +79,8 @@ def show_help(commands, random_commands):
         print(f'- {event["description"]} (шанс {event["chance"]:.0%})')
 
 
+commands = {}
+
 def commands_add(name, handler, description, is_game = True):
     commands[name] = {
         'handler': handler,
@@ -64,11 +88,11 @@ def commands_add(name, handler, description, is_game = True):
         'is_game': is_game,
     }
 
-commands_add('plant', lambda: farm_data.plant(state), 'покупка растений, уменьшает баланс')
-commands_add('water', lambda: farm_data.water(state), 'полив растений')
+commands_add('plant', cmd_plant, 'посадка культуры, уменьшает баланс')
+commands_add('water', cmd_water, 'полив культуры')
 commands_add('by_animal', lambda: farm_data.by_animal(state), 'покупка животного, уменьшает баланс')
 commands_add('feed', lambda: farm_data.feed(state), 'кормление животных, увеличивает баланс')
-commands_add('harvest', lambda: farm_data.harvest(state), 'сбор урожая, увеличивает баланс')
+commands_add('harvest', cmd_harvest, 'сбор готовой культуры, увеличивает баланс')
 commands_add('report', report, 'вывод информации о состоянии', is_game = False)
 commands_add('help', lambda: show_help(commands, random_commands), 'вывод этого сообщения', is_game = False)
 commands_add('seed', show_seed, 'вывод текущего seed', is_game = False)
@@ -95,7 +119,7 @@ def run_random_commands():
 
 
 while True:
-    raw_command = input(f'Выберите команду ({', '.join(commands)}): ').strip()
+    raw_command = input(f'Выберите команду ({", ".join(commands)}): ').strip()
 
     command = commands.get(raw_command)
     if not isinstance(command, dict) or not callable(command.get('handler')):

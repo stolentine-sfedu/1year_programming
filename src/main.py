@@ -1,7 +1,11 @@
+import os
 import secrets
 
 import farm_data
 import printer
+import storage
+
+AUTO_SAVE_ENABLED = False
 
 
 def ask_crop(prompt):
@@ -9,19 +13,9 @@ def ask_crop(prompt):
 
 
 def report():
-    planted = farm_data.planted_crops(state['stages'])
-    statuses = [
-        f'{crop}: готова к сбору' if stage >= farm_data.MAX_STAGE else f'{crop}: стадия {stage}/{farm_data.MAX_STAGE}'
-        for crop, stage in state['stages'].items()
-    ]
-
     print('Текущее состояние:')
-    print(f'- денег: \t\t{state["money"]}')
-    print(f'- кол-во животных: \t{state["animals_count"]}')
-    print(f'- посажено: \t\t{", ".join(planted) if planted else "нет"}')
-    print(f'- готово к сбору: \t{", ".join(state["ready"]) if state["ready"] else "нет"}')
-    for status in statuses:
-        print(f'- {status}')
+    for line in farm_data.report_lines(state):
+        print(line)
 
 
 def make_seed():
@@ -38,7 +32,57 @@ def show_seed():
     print(f'seed: {state['random']['seed']}')
 
 
+def save_state():
+    try:
+        storage.save_farm(state)
+        printer.success(f'Состояние сохранено в {storage.DEFAULT_FILENAME}')
+    except OSError as error:
+        printer.error(f'Не удалось сохранить состояние: {error}')
+
+
+def load_state():
+    global state
+
+    try:
+        state = storage.load_farm()
+        printer.success(f'Состояние загружено из {storage.DEFAULT_FILENAME}')
+    except (OSError, ValueError) as error:
+        printer.error(f'Не удалось загрузить состояние: {error}')
+
+def create_default_state():
+    return farm_data.create_state(make_seed())
+
+def init_state() -> dict:
+    mods = ['new']
+
+    if not os.path.exists(storage.DEFAULT_FILENAME):
+        return create_default_state()
+
+    mods.append('load')
+
+    while True:
+        selected_mod = input(f'Выберите игру ({', '.join(mods)}):').strip()
+
+        if not selected_mod in mods:
+            printer.error('введена невалидная команда')
+            continue
+
+        if selected_mod == 'load':
+            try:
+                loaded = storage.load_farm()
+                print(f'Состояние загружено из {storage.DEFAULT_FILENAME}')
+                return loaded
+            except (OSError, ValueError) as error:
+                printer.error(f'Не удалось загрузить состояние: {error}')
+
+        return create_default_state()
+
+
 def exit_game():
+    needSave = input('Сохранить? y/N:')
+    if needSave == 'y':
+        save_state()
+
     print(f'\n\nДосвидания! ;)\n\n')
     raise SystemExit
 
@@ -61,8 +105,8 @@ def cmd_harvest():
     name = input(f'Какую культуру собрать? ({", ".join(state['ready'])}): ').strip().lower()
     farm_data.harvest_with_random_crop(state, name)
 
-# state
-state = farm_data.create_state(make_seed())
+# state инициализируется в run(), чтобы импорт main не запускал игру
+state = None
 
 
 def show_help(commands, random_commands):
@@ -93,7 +137,9 @@ commands_add('water', cmd_water, 'полив культуры')
 commands_add('by_animal', lambda: farm_data.by_animal(state), 'покупка животного, уменьшает баланс')
 commands_add('feed', lambda: farm_data.feed(state), 'кормление животных, увеличивает баланс')
 commands_add('harvest', cmd_harvest, 'сбор готовой культуры, увеличивает баланс')
-commands_add('report', report, 'вывод информации о состоянии', is_game = False)
+commands_add('report', report, 'вывод информации о состоянии (через генератор)', is_game = False)
+commands_add('save', save_state, 'сохранение состояния в JSON-файл', is_game = False)
+commands_add('load', load_state, 'загрузка состояния из JSON-файла', is_game = False)
 commands_add('help', lambda: show_help(commands, random_commands), 'вывод этого сообщения', is_game = False)
 commands_add('seed', show_seed, 'вывод текущего seed', is_game = False)
 commands_add('exit', exit_game, 'завершение', is_game = False)
@@ -118,17 +164,36 @@ def run_random_commands():
             event['handler']()
 
 
-while True:
-    raw_command = input(f'Выберите команду ({", ".join(commands)}): ').strip()
+def autosave():
+    if not AUTO_SAVE_ENABLED:
+        return
 
-    command = commands.get(raw_command)
-    if not isinstance(command, dict) or not callable(command.get('handler')):
-        printer.error('Неизвестная команда')
-        continue
+    try:
+        storage.save_farm(state)
+    except OSError as error:
+        printer.error(f'Не удалось сохранить состояние: {error}')
 
-    command['handler']()
 
-    if command['is_game']:
-        run_random_commands()
+def run():
+    global state
+    state = init_state()
 
-    print("\n")
+    while True:
+        raw_command = input(f'Выберите команду ({", ".join(commands)}): ').strip()
+
+        command = commands.get(raw_command)
+        if not isinstance(command, dict) or not callable(command.get('handler')):
+            printer.error('Неизвестная команда')
+            continue
+
+        command['handler']()
+
+        if command['is_game']:
+            run_random_commands()
+            autosave()
+
+        print("\n")
+
+
+if __name__ == '__main__':
+    run()
